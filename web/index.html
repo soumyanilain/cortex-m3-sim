@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cortex-M3 virtual chip</title>
+<meta name="claude:search" content="Live debugger for a Cortex-M3 simulator written in C++17 and compiled to WebAssembly. Run real ARM firmware in the browser, step instructions, set breakpoints, and watch registers, memory, interrupts and serial output. Loads your own ELF files. An embedded systems portfolio project, similar to a small QEMU.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700&family=Red+Hat+Text:wght@400;500;600&family=Red+Hat+Mono:wght@400;500&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#eef0f4,#070f26);--band:light-dark(#0b1f4b,#0b1f4b);--panel:light-dark(#fff,#101b3b);--ink:light-dark(#0b1430,#e8ecf7);--soft:light-dark(#4a5470,#a3aeca);--line:light-dark(#ccd2df,#2a3862);--hot:light-dark(#e0115f,#ff4d8d);--tint:light-dark(#fde7ef,#3a1534);--mono:'Red Hat Mono',ui-monospace,Menlo,Consolas,monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 'Red Hat Text',system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:'Red Hat Display',system-ui,sans-serif;font-weight:700;line-height:1.05;margin:0}h1{font-size:clamp(32px,4.4vw,46px)}h2{font-size:clamp(24px,3vw,32px)}h3{font-size:15px;font-weight:600;margin:0}
+p{margin:0;max-width:66ch}a{color:inherit;text-underline-offset:3px}
+.wrap{max-width:1240px;margin:0 auto;padding-inline:max(16px,2vw)}
+button,select,input,.file{font:500 15px/1 'Red Hat Text',system-ui,sans-serif;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:4px;min-height:44px;padding:0 15px}
+button,.file{cursor:pointer}button:hover,.file:hover{border-color:var(--hot)}button:disabled{opacity:.5;cursor:default}
+:focus-visible,.file:focus-within{outline:3px solid var(--hot);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{background:var(--band);color:#fff;padding-block:26px 20px}
+.top .wrap{display:flex;flex-wrap:wrap;gap:12px 40px;align-items:end;justify-content:space-between}
+.top p{color:#c9d2ea;margin-top:10px}.top nav{display:flex;gap:20px}
+.ctl{background:var(--band);padding-bottom:18px;position:relative}
+.ctl .wrap{display:flex;flex-wrap:wrap;gap:8px}
+.ctl button,.ctl select,.ctl .file{background:#16306b;color:#fff;border-color:#36508d;font-size:16px}
+.ctl .main{background:#e0115f;border-color:#e0115f;min-width:96px}
+.file{display:inline-flex;align-items:center;position:relative;overflow:hidden}.file input{position:absolute;inset:0;opacity:0;cursor:pointer;min-height:0}
+#state{color:#fff;align-self:center;margin-left:auto;font-weight:500}
+#state b{color:#ff8db5;font-weight:600}
+.lab{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:14px;padding-block:14px}
+.pane{background:var(--panel);border:1px solid var(--line);border-radius:4px;display:flex;flex-direction:column}
+.pane>header{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 14px;border-bottom:1px solid var(--line);min-height:44px}
+.pane>header span{color:var(--soft);font-size:14px}
+.code{flex:1 1 0;height:0;min-height:452px;overflow:auto;font:14px/22px var(--mono);padding:6px 0;position:relative}
+.code button{all:unset;display:grid;grid-template-columns:22px 84px minmax(0,1fr);width:100%;padding-inline:8px 14px;cursor:pointer;box-sizing:border-box;white-space:pre}
+.code button:hover{background:var(--bg)}.code button:focus-visible{outline:2px solid var(--hot);outline-offset:-2px}
+.code .a{color:var(--soft)}.code .pc{background:var(--tint);box-shadow:inset 4px 0 var(--hot);font-weight:500}
+.code .bp i{width:11px;height:11px;border-radius:50%;background:var(--hot);margin:6px 0 0 3px}
+.code h4{font:600 14px/22px var(--mono);margin:8px 14px 2px 30px}
+.side{display:grid;gap:14px;align-content:start}
+.regs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:8px 14px;gap:1px 16px;font:14px/23px var(--mono)}
+.regs div{display:flex;justify-content:space-between;gap:6px}.regs span{color:var(--soft)}.regs .hit{color:var(--hot);font-weight:500}
+.nvic{display:flex;flex-wrap:wrap;gap:6px;padding:12px 14px}
+.nvic span{border:1px solid var(--line);border-radius:4px;padding:3px 9px;font-size:14px}.nvic .active{background:var(--hot);border-color:var(--hot);color:light-dark(#fff,#0b1430)}.nvic .pending{border:1px dashed var(--hot)}
+#out{height:182px;margin:0;overflow:auto;padding:10px 14px;font:13px/1.35 var(--mono);white-space:pre}#out:focus{outline:2px solid var(--hot);outline-offset:-2px}
+.wide{grid-column:1/-1}
+.mem{font:14px/22px var(--mono);padding:8px 14px;overflow-x:auto;white-space:pre}.mem .hit{color:var(--hot)}.mem .a{color:var(--soft)}
+.pane form{display:flex;gap:8px;align-items:center}.pane form label{font-size:14px;color:var(--soft)}.pane form input{width:130px;font:16px var(--mono);min-height:44px}
+@media(max-width:900px){.lab{grid-template-columns:minmax(0,1fr)}.code{min-height:330px;font-size:13px}.regs{grid-template-columns:repeat(2,minmax(0,1fr))}#state{margin-left:0;flex-basis:100%}#out{font-size:9.5px;height:300px}}
+</style>
+<main>
+<div class="top"><div class="wrap">
+  <div><h1>Cortex-M3 virtual chip</h1><p>An ARM processor simulator in C++17, compiled to WebAssembly. It runs unmodified firmware and lets you stop it anywhere.</p></div>
+  <nav id="links"></nav></div></div>
+<div class="ctl"><div class="wrap">
+  <button id="run" class="main">Run</button><button id="step">Step</button><button id="over">Next interrupt</button><button id="reset">Reset</button>
+  <select id="prog" aria-label="Program"><option value="rtos">Ember RTOS demo</option><option value="mandelbrot">Mandelbrot</option><option value="exceptions">Exception model test</option></select>
+  <span class="file">Load your own .elf<input id="elf" type="file" accept=".elf,.axf,.out" aria-label="Load your own ELF file"></span>
+  <span id="state" role="status">Loading…</span></div></div>
+<div class="wrap lab">
+  <section class="pane"><header><h3>Code</h3><span>Click a line to set a breakpoint</span></header><div class="code" id="code"></div></section>
+  <div class="side">
+    <section class="pane"><header><h3>Registers</h3><span id="flags"></span></header><div class="regs" id="regs"></div></section>
+    <section class="pane"><header><h3>Exceptions</h3><span id="excs"></span></header><div class="nvic" id="nvic"></div></section>
+    <section class="pane"><header><h3>Serial output</h3><span id="hint">Click here to type</span></header><pre id="out" tabindex="0" role="log" aria-label="Serial output. Type to send keys."></pre></section>
+  </div>
+  <section class="pane wide"><header><h3>Memory</h3><form id="mf"><label for="addr">Address</label><input id="addr" value="sp" autocomplete="off" spellcheck="false"><button>Go</button></form></header><div class="mem" id="mem"></div></section>
+</div>
+<style>
+.proof{background:var(--band);color:#fff;margin-top:22px;padding-block:40px 44px}
+.proof p{color:#c9d2ea;margin-top:12px}
+.row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:26px}
+.row div{background:#fff;color:#0b1430;padding:18px 18px 20px;border-radius:4px}
+.row b{display:block;font:700 clamp(26px,3.1vw,38px)/1.1 'Red Hat Display',system-ui,sans-serif;color:#c70d53}
+.row span{display:block;margin-top:8px;font-size:15px;line-height:1.45;color:#38415c}
+.how{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px 44px;padding-block:44px 36px}.how p{margin-top:8px;color:var(--soft)}
+footer{border-top:1px solid var(--line);padding-block:18px 36px;color:var(--soft);font-size:15px}
+@media(max-width:900px){.row{grid-template-columns:repeat(2,minmax(0,1fr))}.how{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="proof"><div class="wrap"><h2>Checked against QEMU, one instruction at a time</h2>
+<p>A generator writes random valid instructions. The same binary runs on QEMU and on this simulator, and every register, flag and memory result has to match.</p>
+<div class="row">
+<div><b>1,000,000</b><span>random instruction tests with results identical to QEMU, over five seeds</span></div>
+<div><b>199,946</b><span>random instructions disassembled in full agreement with GNU objdump</span></div>
+<div><b>60 MIPS</b><span>in WebAssembly under Node, more than twice the 25 MHz board it models</span></div>
+<div><b>GDB</b><span>a stock ARM GDB attaches to the native build and unwinds nested interrupts</span></div>
+</div></div></section>
+<div class="wrap">
+<section class="how">
+<div><h3>Processor</h3><p>The ARMv7-M integer instruction set, both 16 and 32 bit, including IT blocks, bit fields, hardware divide and exclusive access.</p></div>
+<div><h3>Interrupts and protection</h3><p>Nested priorities, tail-chaining, BASEPRI and PRIMASK masking, fault escalation, and an eight-region memory protection unit.</p></div>
+<div><h3>Board</h3><p>Models the ARM MPS2 AN385: UART, timers, SysTick, LEDs and 8 MB of memory. Cycle counts are approximate, not cycle-accurate.</p></div>
+</section>
+<footer>Files you load are read in this browser tab and are not uploaded anywhere.</footer>
+</div>
+</main>
+<script src="m3sim.js"></script>
+<script src="sim-api.js"></script>
+<script src="programs.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const LINKS = [['Source on GitHub', 'https://github.com/soumyanilain/cortex-m3-sim'], ['Ember RTOS', 'https://soumyanilain.github.io/ember-rtos/']];
+$('links').innerHTML = LINKS.map(([t, u]) => `<a href="${u}">${t}</a>`).join('');
+const hex = (v, n = 8) => (v >>> 0).toString(16).padStart(n, '0');
+const esc = s => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const EXC = { 2: 'NMI', 3: 'HardFault', 4: 'MemManage', 5: 'BusFault', 6: 'UsageFault', 11: 'SVC', 14: 'PendSV', 15: 'SysTick', 16: 'UART RX', 17: 'UART TX', 18: 'IRQ 2', 19: 'IRQ 3', 24: 'Timer 0', 25: 'Timer 1' };
+const excName = e => EXC[e] ?? (e ? `IRQ ${e - 16}` : 'Thread');
+const REGS = [...Array(13).keys()].map(i => ['r' + i, i]).concat([['sp', 13], ['lr', 14], ['pc', 15], ['xpsr', 16], ['msp', 17], ['psp', 18], ['basepri', 20], ['control', 21], ['cfsr', 22]]);
+let sim, running = false, breaks = new Set(), funcs = [], listed = null, old = {}, oldMem = '', text = '', last = 0, why = '', memAt = 'sp';
+
+$('regs').innerHTML = REGS.map(([n]) => `<div><span>${n}</span><b id="g-${n}" style="font-weight:inherit"></b></div>`).join('');
+$('nvic').innerHTML = Object.entries(EXC).map(([e, n]) => `<span id="e-${e}">${n}</span>`).join('');
+
+// Show the whole function around the PC, or a plain window when there are no symbols.
+function rangeFor(pc) {
+  const i = funcs.findLastIndex(f => f.addr <= pc);
+  if (i >= 0) { const end = funcs[i + 1]?.addr ?? funcs[i].addr + 256; if (pc < end && end - funcs[i].addr < 4000) return { start: funcs[i].addr, end, name: funcs[i].name }; }
+  return { start: Math.max(0, pc - 16) & ~1, end: pc + 96, name: '' };
+}
+function listing(pc) {
+  if (!listed || pc < listed.start || pc >= listed.end || !listed.lines.has(pc)) {
+    listed = { ...rangeFor(pc), lines: new Set() };
+    let h = listed.name ? `<h4>${esc(listed.name)}</h4>` : '';
+    for (let a = listed.start; a < listed.end;) {
+      const d = sim.disasm(a); if (!d) break;
+      listed.lines.add(a);
+      h += `<button data-a="${a}" class="${breaks.has(a) ? 'bp' : ''}" aria-label="${hex(a)} ${esc(d.text)}"><i></i><span class="a">${hex(a, 6)}</span><span>${esc(d.text.replace(' ', '\t').replace(/^(\S+)\t/, (m, o) => o.padEnd(9)))}</span></button>`;
+      a += d.size;
+    }
+    $('code').innerHTML = h;
+  }
+  $('code').querySelector('.pc')?.classList.remove('pc');
+  const el = $('code').querySelector(`[data-a="${pc}"]`);
+  if (el) { el.classList.add('pc'); const c = $('code'), y = el.offsetTop; if (y < c.scrollTop + 22 || y > c.scrollTop + c.clientHeight - 66) c.scrollTop = y - c.clientHeight / 3; }
+}
+function resolve(s) {
+  s = s.trim().toLowerCase();
+  if (s === 'sp') return sim.reg(13); if (s === 'pc') return sim.reg(15); if (s === 'msp') return sim.reg(17); if (s === 'psp') return sim.reg(18);
+  if (/^(0x)?[0-9a-f]+$/.test(s) && !/^r\d+$/.test(s)) return parseInt(s, 16);
+  const v = sim.symbol($('addr').value.trim()); return v === 0xFFFFFFFF ? null : v;
+}
+function memory() {
+  let a = resolve(memAt);
+  if (a === null) { $('mem').textContent = 'No symbol or address with that name.'; return; }
+  a = (a & ~15) >>> 0;
+  const words = innerWidth < 700 ? 2 : 4; let h = '', key = a + ':';
+  for (let r = 0; r < 8; r++) {
+    const row = a + r * words * 4, v = sim.memory(row, words * 4);
+    if (!v) { h += `<span class="a">${hex(row)}</span>  not mapped\n`; continue; }
+    let asc = ''; h += `<span class="a">${hex(row)}</span>  `;
+    for (let w = 0; w < words; w++) { const x = v.getUint32(w * 4, true); key += x + ','; h += hex(x) + ' '; for (let b = 0; b < 4; b++) { const c = v.getUint8(w * 4 + b); asc += c > 31 && c < 127 ? String.fromCharCode(c) : '·'; } }
+    h += ` <span class="a">${esc(asc)}</span>\n`;
+  }
+  if (key !== oldMem) { $('mem').innerHTML = h; oldMem = key; }
+}
+function paint() {
+  const psr = sim.reg(16), ipsr = psr & 511;
+  for (const [n, i] of REGS) { const v = sim.reg(i), el = $('g-' + n); if (old[n] !== v) el.textContent = hex(v); el.className = !running && old[n] !== undefined && old[n] !== v ? 'hit' : ''; old[n] = v; }
+  $('flags').textContent = 'NZCVQ'.split('').map((f, i) => psr >>> (31 - i) & 1 ? f : f.toLowerCase()).join(' ') + (running ? '' : '  · capital = set');
+  for (const e in EXC) { const s = sim.excState(+e); $('e-' + e).className = s & 1 ? 'active' : s & 2 ? 'pending' : ''; }
+  $('excs').textContent = `${sim.exceptions().toLocaleString('en-US')} taken`;
+  const s = sim.take();
+  if (s) { for (const c of s) text = c === '\b' ? text.slice(0, -1) : c === '\r' ? text : text + c; text = text.slice(-9000); $('out').textContent = text; $('out').scrollTop = 1e9; }
+  if (!running) listing(sim.reg(15));
+  memory();
+  const st = sim.status(), where = sim.functionAt(sim.reg(15)).split('+')[0];
+  const mode = sim.sleeping() ? 'asleep in WFI' : `in ${ipsr ? excName(ipsr) + ' handler' : where || 'thread mode'}`;
+  $('state').innerHTML = `<b>${running ? 'Running' : st === 'exit' ? 'Program finished' : st === 'lockup' ? 'Locked up' : why || 'Paused'}</b> · ${esc(running ? '' : mode + ' · ')}${sim.instructions().toLocaleString('en-US')} instructions`;
+}
+function setRunning(on, reason = '') { running = on; why = reason; $('run').textContent = on ? 'Pause' : 'Run'; $('step').disabled = $('over').disabled = on; paint(); }
+function frame(t) {
+  if (running) {
+    const dt = Math.min(0.04, (t - last) / 1000);
+    sim.run(Math.floor(dt * sim.hz));
+    const st = sim.status();
+    if (st !== 'running') setRunning(false, st === 'breakpoint' ? 'Breakpoint' : ''); else paint();
+  }
+  last = t; requestAnimationFrame(frame);
+}
+const finished = () => ['exit', 'lockup'].includes(sim.status());
+function fresh() { breaks.forEach(a => sim.breakpoint(a, 0)); breaks.clear(); listed = null; old = {}; text = ''; $('out').textContent = ''; funcs = sim.functions().filter(f => f.name); funcs.sort((a, b) => a.addr - b.addr); }
+function pick(name) {
+  fresh(); sim.loadBase64(PROGRAMS[name]); fresh();
+  $('addr').value = memAt = name === 'rtos' ? 'psp' : 'sp'; oldMem = '';
+  $('hint').textContent = name === 'rtos' ? 'Click here to type, try ps' : 'Click here to type';
+  if (name === 'rtos') {                                   // open mid-use: stopped inside the context switch
+    sim.run(3e6); const a = sim.symbol('pendsv_handler') & ~1;
+    breaks.add(a); sim.breakpoint(a, 1); sim.run(25e6); setRunning(false, 'Breakpoint');
+  } else setRunning(false);
+}
+
+$('run').onclick = () => { if (!running && finished()) { sim.reset(); text = ''; $('out').textContent = ''; } if (!running) sim.step(); setRunning(!running); };
+$('step').onclick = () => { if (!finished()) sim.step(); setRunning(false); };
+$('over').onclick = () => { const n = sim.exceptions(); for (let i = 0; i < 3e6 && sim.exceptions() === n && !finished(); i++) sim.step(); setRunning(false, sim.exceptions() > n ? 'Exception taken' : ''); };
+$('reset').onclick = () => { sim.reset(); text = ''; $('out').textContent = ''; listed = null; setRunning(false, 'Reset'); };
+$('prog').onchange = e => pick(e.target.value);
+$('elf').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const err = sim.load(new Uint8Array(await f.arrayBuffer())); e.target.value = '';
+  if (err) { $('state').textContent = `Could not load ${f.name}: ${err}`; return; }
+  fresh(); setRunning(false, f.name + ' loaded');
+};
+$('code').onclick = e => { const b = e.target.closest('[data-a]'); if (!b) return; const a = +b.dataset.a, on = !breaks.has(a); on ? breaks.add(a) : breaks.delete(a); sim.breakpoint(a, on); b.classList.toggle('bp', on); };
+$('mf').onsubmit = e => { e.preventDefault(); memAt = $('addr').value; oldMem = ''; memory(); };
+$('out').onkeydown = e => { if (e.ctrlKey || e.metaKey || e.altKey) return; const c = e.key === 'Enter' ? '\r' : e.key === 'Backspace' ? '\x7f' : e.key.length === 1 ? e.key : ''; if (c && c.charCodeAt(0) < 128) { e.preventDefault(); sim.send(c); if (!running && !finished()) { sim.step(); setRunning(true); } } };
+
+openSim().then(s => { sim = s; pick('rtos'); requestAnimationFrame(frame); }).catch(e => { $('state').textContent = 'The simulator could not start: ' + e.message; });
+}
+</script>
+</body>
+</html>
